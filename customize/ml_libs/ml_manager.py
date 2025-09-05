@@ -1,0 +1,113 @@
+# -*- coding: utf-8 -*-
+
+"""
+Since multiple CAV normally use the same ML/DL model,
+here we have this class to enable different CAVs share the same model to
+ avoid duplicate memory consumption.
+"""
+
+# Author: Runsheng Xu <rxx3386@ucla.edu>
+# License: TDG-Attribution-NonCommercial-NoDistrib
+
+import cv2
+import torch
+import numpy as np
+import os
+
+
+
+
+class MLManager(object):
+    """
+    A class that should contain all the ML models you want to initialize.
+
+    Attributes
+    -object_detector : torch_detector
+        The YoloV5 detector load from pytorch.
+
+    """
+
+    def __init__(self, gpu_id=0):
+
+        os.environ["CUDA_VISIBLE_DEVICES"] = str(gpu_id)
+
+        self.device = torch.device(
+            'cuda:{}'.format(gpu_id) if torch.cuda.is_available() else 'cpu')
+        print ("Using device: ", os.environ["CUDA_VISIBLE_DEVICES"])
+        torch.cuda.set_device(self.device)
+        # self.object_detector = torch.hub.load('ultralytics/yolov5', 'yolov5m').to(self.device)
+        self.object_detector = torch.hub.load('ultralytics/yolov5', 'yolov5s', device=self.device).to(self.device)
+
+    def draw_2d_box(self, result, rgb_image, index):
+        """
+        Draw 2d bounding box based on the yolo detection.
+
+        Args:
+            -result (yolo.Result):Detection result from yolo 5.
+            -rgb_image (np.ndarray): Camera rgb image.
+            -index(int): Indicate the index.
+
+        Returns:
+            -rgb_image (np.ndarray): camera image with bbx drawn.
+        """
+        # torch.Tensor
+        bounding_box = result.xyxy[index]
+        if bounding_box.is_cuda:
+            bounding_box = bounding_box.cpu().detach().numpy()
+        else:
+            bounding_box = bounding_box.detach().numpy()
+
+        for i in range(bounding_box.shape[0]):
+            detection = bounding_box[i]
+
+            # the label has 80 classes, which is the same as coco dataset
+            label = int(detection[5])
+            label_name = result.names[label]
+
+            if is_vehicle_cococlass(label):
+                label_name = 'vehicle'
+            elif is_pedestrian_cococlass(label):
+                label_name = 'pedestrian'
+            elif label == 1:
+                label_name = 'bicycle'
+            elif label == 3:
+                label_name = 'motorcycle'
+
+            x1, y1, x2, y2 = int(
+                detection[0]), int(
+                detection[1]), int(
+                detection[2]), int(
+                detection[3])
+            cv2.rectangle(rgb_image, (x1, y1), (x2, y2), (0, 255, 0), 2)
+            # draw text on it
+            cv2.putText(rgb_image, label_name, (x1, y1 - 10),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.9, (36, 255, 12), 1)
+
+        return rgb_image
+
+
+def is_vehicle_cococlass(label):
+    """
+    Check whether the label belongs to the vehicle class according
+    to coco dataset.
+    Args:
+        -label(int): yolo detection prediction.
+    Returns:
+        -is_vehicle: bool
+            whether this label belongs to the vehicle class
+    """
+    vehicle_class_array = np.array([2, 5, 7], dtype=np.int)
+    return True if 0 in (label - vehicle_class_array) else False
+
+def is_pedestrian_cococlass(label):
+    """
+    Check whether the label belongs to the vehicle class according
+    to coco dataset.
+    Args:
+        -label(int): yolo detection prediction.
+    Returns:
+        -is_vehicle: bool
+            whether this label belongs to the vehicle class
+    """
+    VRU_class_array = np.array([0], dtype=np.int)
+    return True if 0 in (label - VRU_class_array) else False
